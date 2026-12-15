@@ -26,7 +26,10 @@ src/routes/api.saves.ts        POST /api/saves → { code, rev }
 src/routes/api.save.$code.ts   GET / PUT /api/save/:code (PUT 409s if another device saved since)
 src/server/saves.ts            Validation + Drizzle queries for saves
 db/schema.ts                   `saves` table (code PK, name, data jsonb); migrations in netlify/database/migrations
-public/img/           Generated scene backgrounds (1376×768 PNG): street, classroom, diner, tvshop, arcade, tower
+public/img/           Generated scene backgrounds (1376×768 PNG + a .webp copy of each): street, classroom, diner, tvshop, arcade, tower
+src/game/hosting.ts   STANDALONE / CLOUD_SAVES flags and bgUrl() (Image CDN on Netlify, local .webp when standalone)
+standalone/           index.html + main.tsx for the standalone static build (vite.pages.config.ts → dist-pages/)
+standalone/github-pages-workflow.yml   Copy of .github/workflows/github-pages.yml on GitHub (publishes the standalone build to Pages on push to main; added on GitHub by hand)
 ```
 
 ## Architecture notes
@@ -42,6 +45,8 @@ public/img/           Generated scene backgrounds (1376×768 PNG): street, class
 - Speech bubbles use each speaker's colour from `SPEAKERS`. Kinescope speaks from the bench TV in the TV shop and from a portrait TV everywhere else.
 
 - **Accessibility.** Settings live in `a11y.tsx` under their own localStorage key (`static-falls-a11y-v1`), separate from the save. They apply as classes on `.a11y-root` (`a11y-simple`, `a11y-large`, `a11y-contrast`, `a11y-font`, `a11y-calm`). "Accessible controls" (`a.simple`) swaps the verb HUD for `AccessibleHud` (a list of things and actions built from `actionsFor()`), skips walking, shows dialog in a focused `.caption-box`, and hides the stage from screen readers. Every panel uses `useModal` (focus in, Tab trap, Escape, focus restore). Every dialog line goes to a polite live region through `announce`. Font sizes are written as `calc(… * var(--ts, 1))` so Larger text can scale them. Keep that pattern for new text.
+
+- **Two builds.** The Netlify build (`vite.config.ts`, TanStack Start) has cloud saves and the Image CDN. The standalone build (`pnpm build:pages`, served on GitHub Pages because the school network blocks netlify.app) sets `VITE_STANDALONE=1`: no resume codes, no network calls for saves, backgrounds load from `public/img/*.webp`, and students move progress between computers with the save file. Gate anything that calls `/api/*` or `/.netlify/*` behind `CLOUD_SAVES`/`bgUrl`. If you regenerate a background PNG, regenerate its .webp too.
 
 ## Conventions
 
