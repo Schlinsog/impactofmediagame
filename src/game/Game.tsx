@@ -33,8 +33,7 @@ import {
   type SyncStatus,
 } from './cloud'
 import { A11yPanel, A11yProvider, restoreFocus, speak, stopSpeaking, useA11y, useModal } from './a11y'
-
-const img = (src: string, w = 1376) => `/.netlify/images?url=${encodeURIComponent(src)}&w=${w}&fm=webp&q=85`
+import { CLOUD_SAVES, bgUrl as img } from './hosting'
 
 type Dialog = { lines: Line[]; i: number; after?: () => void }
 type Overlay = Panel | 'ending' | { lesson: LessonId } | null
@@ -78,7 +77,7 @@ export function Game() {
     async (keepalive = false) => {
       window.clearTimeout(timer.current)
       const s = stateRef.current
-      if (!s || blocked.current) return
+      if (!s || blocked.current || !CLOUD_SAVES) return
       if (inFlight.current) {
         again.current = true
         return
@@ -159,7 +158,7 @@ export function Game() {
     setConflict(false)
     saveGame(s)
     setStateRaw(s)
-    setSync(s.code ? 'saved' : 'saving')
+    setSync(!CLOUD_SAVES ? 'off' : s.code ? 'saved' : 'saving')
     flush()
   }
 
@@ -207,6 +206,18 @@ const SYNC_TEXT: Record<SyncStatus, string> = {
 }
 
 function SaveInfo({ s, sync }: { s: GameState; sync: SyncStatus }) {
+  if (!CLOUD_SAVES)
+    return (
+      <div className="save-info">
+        <p className="save-info__status is-off" role="status">
+          Saved in this browser.
+        </p>
+        <p className="save-info__help">
+          To keep playing at home or on another computer, choose “Download save file” below. Then open this game
+          there and choose “Load save file”. Download a new one each time you stop playing.
+        </p>
+      </div>
+    )
   return (
     <div className="save-info">
       {s.code ? (
@@ -367,7 +378,8 @@ function TitleScreen({
   const okToReplace = (incoming?: GameState) => {
     if (!localSave) return true
     if (incoming?.code && incoming.code === localSave.code) return true
-    const keep = localSave.code
+    const keep =
+      CLOUD_SAVES && localSave.code
       ? `It can still be opened later with resume code ${formatCode(localSave.code)}.`
       : 'It has no resume code yet, so it will be lost unless it was downloaded as a save file.'
     return window.confirm(`This browser already has ${localSave.name || 'another student'}’s game saved. Replace it? ${keep}`)
@@ -375,7 +387,7 @@ function TitleScreen({
 
   const continueLocal = async () => {
     if (!localSave) return
-    if (!localSave.code) return onStart(localSave)
+    if (!localSave.code || !CLOUD_SAVES) return onStart(localSave)
     setBusy(true)
     const r = await fetchCloudSave(localSave.code)
     setBusy(false)
@@ -420,15 +432,17 @@ function TitleScreen({
           Every screen in town has gone haywire and THE FEED has stolen the Broadcast Tower’s five Signal Tubes.
           Watch the videos (or let Professor Kinescope read you the recap), answer questions, and win the tubes back.
         </p>
-        <div className="title-tabs" role="group" aria-label="How to start">
-          <button className={`title-tab ${mode === 'new' ? 'is-on' : ''}`} aria-pressed={mode === 'new'} onClick={() => (setMode('new'), setError(''))}>
-            New game
-          </button>
-          <button className={`title-tab ${mode === 'code' ? 'is-on' : ''}`} aria-pressed={mode === 'code'} onClick={() => (setMode('code'), setError(''))}>
-            I have a resume code
-          </button>
-        </div>
-        {mode === 'new' ? (
+        {CLOUD_SAVES && (
+          <div className="title-tabs" role="group" aria-label="How to start">
+            <button className={`title-tab ${mode === 'new' ? 'is-on' : ''}`} aria-pressed={mode === 'new'} onClick={() => (setMode('new'), setError(''))}>
+              New game
+            </button>
+            <button className={`title-tab ${mode === 'code' ? 'is-on' : ''}`} aria-pressed={mode === 'code'} onClick={() => (setMode('code'), setError(''))}>
+              I have a resume code
+            </button>
+          </div>
+        )}
+        {mode === 'new' || !CLOUD_SAVES ? (
           <form
             className="title-screen__form"
             onSubmit={(e) => {
@@ -509,7 +523,9 @@ function TitleScreen({
           </button>
         </div>
         <p className="title-screen__small">
-          Your game saves online as you play. You get a resume code to finish at home or on another computer.
+          {CLOUD_SAVES
+            ? 'Your game saves online as you play. You get a resume code to finish at home or on another computer.'
+            : 'Your game saves in this browser as you play. To finish at home or on another computer, download your save file from ☰ Menu and load it there.'}
         </p>
       </div>
       {a11yOpen && <A11yPanel onClose={() => setA11yOpen(false)} />}
@@ -1210,7 +1226,7 @@ function MenuPanel({
             </button>
           )}
           <button className="px-btn" onClick={() => downloadSaveFile(s)}>
-            Download save file (backup)
+            {CLOUD_SAVES ? 'Download save file (backup)' : 'Download save file'}
           </button>
           <button className="px-btn" onClick={onA11y}>
             ♿ Accessibility options
@@ -1223,7 +1239,7 @@ function MenuPanel({
             onClick={() => {
               if (
                 window.confirm(
-                  s.code
+                  CLOUD_SAVES && s.code
                     ? `Remove this game from this browser and start over? It can still be resumed later with code ${formatCode(s.code)}.`
                     : 'Erase all progress and answers in this browser? This cannot be undone.',
                 )
