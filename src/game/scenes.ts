@@ -15,7 +15,7 @@ export const VERBS: { id: Verb; label: string }[] = [
   { id: 'walk', label: 'Walk to' },
 ]
 
-export type Panel = 'map' | 'notes' | 'journal'
+export type Panel = 'map' | 'notes' | 'journal' | 'show'
 
 export type Ctx = {
   s: GameState
@@ -176,7 +176,8 @@ export function objective(s: GameState): string {
   if (!L.bubbles) return 'Climb the Broadcast Tower and confront THE FEED.'
   if (!s.flags['tubes-in']) return 'Use the tube console in the Broadcast Tower to insert all five Signal Tubes.'
   if (!L.essential) return 'Answer the Essential Questions at the tower console.'
-  return 'You did it! Open your Field Notes to copy, download, or print your answers for your teacher.'
+  if (s.show?.official) return 'You finished Static Falls LIVE! Print or download your scorecard from the tower console and turn it in.'
+  return 'You did it! Turn in your Field Notes. When your teacher gives you a Show Pass, use the tower console to go on air for Static Falls LIVE!'
 }
 
 /* ------------------------------------------------------------------ */
@@ -747,7 +748,16 @@ export const SCENES: Record<SceneId, Scene> = {
               : me(`Five empty sockets. I have ${tubeCount(c.s)} of 5 Signal Tubes.`),
           ]),
         use: (c) => {
-          if (c.flag('tubes-in')) return c.done('essential') ? c.say([me('The signal is strong. My work here is done.')]) : c.lesson('essential')
+          if (c.flag('tubes-in')) {
+            if (!c.done('essential')) return c.lesson('essential')
+            return c.say(
+              [
+                nar('Above the console, a red ON AIR light blinks. Studio cameras swing toward you.'),
+                n('kinescope', c.s.show?.official ? 'Back for a practice run? The studio is always open!' : 'STATIC FALLS LIVE! is ready to broadcast. Bring the Show Pass your teacher gave you!'),
+              ],
+              () => c.open('show'),
+            )
+          }
           if (tubeCount(c.s) < 5) return c.say([me(`I need all five tubes. I only have ${tubeCount(c.s)}.`)])
           c.setFlag('tubes-in')
           TUBES.forEach((t) => c.take(t))

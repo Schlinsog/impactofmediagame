@@ -20,6 +20,49 @@ export type GameState = {
   rev?: number
   /** The `savedAt` value that was last synced to the cloud. */
   syncedAt?: string
+  /** Static Falls LIVE! (the end-of-unit game show). */
+  show?: ShowSave
+}
+
+/** Game show progress. The first finished run is the official one; later runs are practice. */
+export type ShowSave = {
+  /** The Show Pass the teacher gave this student (checked against `name`). */
+  pass?: string
+  /** A run in progress, so closing the show keeps the student's place and questions. */
+  run?: ShowRun
+  official?: ShowResult
+}
+
+export type ShowRun = {
+  seed: number
+  practice: boolean
+  startedAt: string
+  /** Position in the show plan. */
+  idx: number
+  /** Option picked for each answered question, by plan index. */
+  picks: Record<number, number>
+  /** Plan index where each lifeline was used. */
+  life: { hint?: number; pop?: number; rewind?: number }
+  wager?: number
+  eq?: number
+  text?: string
+}
+
+export type ShowResult = {
+  score: number
+  /** Percent of the possible points in rounds 1 to 4, without streaks, bonuses or the wager. */
+  accuracy: number
+  rounds: { name: string; earned: number; possible: number }[]
+  lifelinesUsed: string[]
+  bestStreak: number
+  wager: { bet: number; won: boolean } | null
+  /** Essential Question chosen for the Final Broadcast, and what the student wrote. */
+  eq: string
+  text: string
+  missed: { prompt: string; yours: string; correct: string }[]
+  /** Short code the teacher can check against the name and score. */
+  verify: string
+  finishedAt: string
 }
 
 const KEY = 'static-falls-save-v1'
@@ -65,6 +108,7 @@ export function normalizeState(raw: unknown): GameState | null {
     lessons: p.lessons && typeof p.lessons === 'object' ? p.lessons : {},
     answers: p.answers && typeof p.answers === 'object' ? p.answers : {},
     journals: Array.isArray(p.journals) ? p.journals : [],
+    show: p.show && typeof p.show === 'object' ? p.show : undefined,
     savedAt: typeof p.savedAt === 'string' ? p.savedAt : p.startedAt ?? '',
   }
 }

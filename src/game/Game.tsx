@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ITEMS, LESSONS, TUBES, type ItemId, type JournalId, type LessonId, type Line } from './content'
 import { EndingPanel, JournalPanel, MapPanel, NotesPanel } from './Panels'
 import { LessonPanel } from './LessonPanel'
+import { GameShow } from './GameShow'
+import { TeacherTools } from './TeacherTools'
 import {
   CASE_STUDIES,
   SCENES,
@@ -53,6 +55,8 @@ export function Game() {
   const [sync, setSync] = useState<SyncStatus>('off')
   const [codeNotice, setCodeNotice] = useState(false)
   const [conflict, setConflict] = useState(false)
+  const [openShow, setOpenShow] = useState(false)
+  const [teacher, setTeacher] = useState(false)
   const stateRef = useRef<GameState | null>(null)
   const timer = useRef<number | undefined>(undefined)
   const inFlight = useRef(false)
@@ -62,6 +66,10 @@ export function Game() {
   useEffect(() => {
     setLocalSave(loadGame())
     setBooted(true)
+    const onHash = () => setTeacher(window.location.hash === '#teacher')
+    onHash()
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
   }, [])
 
   /** Changes that don't count as play (sync bookkeeping): saved locally, not re-synced. */
@@ -152,7 +160,8 @@ export function Game() {
     return () => window.removeEventListener('online', onOnline)
   }, [flush])
 
-  const start = (s: GameState) => {
+  const start = (s: GameState, show = false) => {
+    setOpenShow(show)
     stateRef.current = s
     blocked.current = false
     setConflict(false)
@@ -171,6 +180,17 @@ export function Game() {
     setConflict(false)
   }
 
+  if (teacher)
+    return (
+      <A11yProvider>
+        <TeacherTools
+          onExit={() => {
+            window.history.replaceState(null, '', window.location.pathname + window.location.search)
+            setTeacher(false)
+          }}
+        />
+      </A11yProvider>
+    )
   if (!state)
     return (
       <A11yProvider>
@@ -179,7 +199,14 @@ export function Game() {
     )
   return (
     <A11yProvider>
-      <Play state={state} stateRef={stateRef as React.RefObject<GameState>} update={update} sync={sync} onQuit={quit} />
+      <Play
+        state={state}
+        stateRef={stateRef as React.RefObject<GameState>}
+        update={update}
+        sync={sync}
+        onQuit={quit}
+        openShow={openShow}
+      />
       {codeNotice && state.code && <CodeNotice s={state} onClose={() => setCodeNotice(false)} />}
       {conflict && (
         <ConflictPanel
@@ -364,9 +391,10 @@ function TitleScreen({
 }: {
   booted: boolean
   localSave: GameState | null
-  onStart: (s: GameState) => void
+  onStart: (s: GameState, show?: boolean) => void
 }) {
   const [name, setName] = useState('')
+  const [showEntry, setShowEntry] = useState(false)
   const [mode, setMode] = useState<'new' | 'code'>('new')
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
@@ -385,14 +413,14 @@ function TitleScreen({
     return window.confirm(`This browser already has ${localSave.name || 'another student'}’s game saved. Replace it? ${keep}`)
   }
 
-  const continueLocal = async () => {
+  const continueLocal = async (show = false) => {
     if (!localSave) return
-    if (!localSave.code || !CLOUD_SAVES) return onStart(localSave)
+    if (!localSave.code || !CLOUD_SAVES) return onStart(localSave, show)
     setBusy(true)
     const r = await fetchCloudSave(localSave.code)
     setBusy(false)
     // Offline or not found: carry on with this browser's copy; it syncs later.
-    onStart(r.ok ? reconcile(localSave, r.state) : localSave)
+    onStart(r.ok ? reconcile(localSave, r.state) : localSave, show)
   }
 
   const resumeWithCode = async () => {
@@ -501,7 +529,7 @@ function TitleScreen({
         )}
         <div className="title-screen__more">
           {booted && localSave && (
-            <button className="px-btn title-screen__continue" disabled={busy} onClick={continueLocal}>
+            <button className="px-btn title-screen__continue" disabled={busy} onClick={() => continueLocal()}>
               ⟲ Continue {localSave.name ? `${localSave.name}’s` : 'saved'} game{savedWhen(localSave)}
             </button>
           )}
@@ -518,6 +546,9 @@ function TitleScreen({
               e.target.value = ''
             }}
           />
+          <button className="px-btn title-screen__live" onClick={() => setShowEntry(true)}>
+            📺 Static Falls LIVE!
+          </button>
           <button className="px-btn title-screen__a11y" onClick={() => setA11yOpen(true)} data-focus-home>
             ♿ Accessibility options
           </button>
@@ -529,6 +560,98 @@ function TitleScreen({
         </p>
       </div>
       {a11yOpen && <A11yPanel onClose={() => setA11yOpen(false)} />}
+      {showEntry && (
+        <ShowEntry
+          localSave={localSave}
+          busy={busy}
+          onContinue={() => continueLocal(true)}
+          onNew={(n) => {
+            if (okToReplace()) onStart(newGame(n), true)
+          }}
+          onLoadFile={() => fileRef.current?.click()}
+          onClose={() => setShowEntry(false)}
+        />
+      )}
+    </div>
+  )
+}
+
+/** Title-screen door into the game show, for finished students and students whose save is gone. */
+function ShowEntry({
+  localSave,
+  busy,
+  onContinue,
+  onNew,
+  onLoadFile,
+  onClose,
+}: {
+  localSave: GameState | null
+  busy: boolean
+  onContinue: () => void
+  onNew: (name: string) => void
+  onLoadFile: () => void
+  onClose: () => void
+}) {
+  const ref = useModal<HTMLDivElement>(onClose)
+  const [other, setOther] = useState(!localSave)
+  const [name, setName] = useState('')
+  return (
+    <div className="panel-backdrop panel-backdrop--top" onClick={onClose}>
+      <div
+        ref={ref}
+        className="panel menu-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="entry-title"
+        tabIndex={-1}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 id="entry-title">📺 Static Falls LIVE!</h2>
+        <p>The end-of-unit game show. You need a Show Pass from your teacher, made for your name.</p>
+        {localSave && !other ? (
+          <div className="btn-col">
+            <button className="px-btn px-btn--go" disabled={busy} onClick={onContinue} data-autofocus>
+              Go on air as {localSave.name || 'saved player'} ▶
+            </button>
+            <button className="px-btn" onClick={() => setOther(true)}>
+              I’m someone else, or my save is gone
+            </button>
+          </div>
+        ) : (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (name.trim()) onNew(name.trim())
+            }}
+          >
+            <p className="save-info__help">
+              Have a save file? <button type="button" className="linkish" onClick={onLoadFile}>Load it first</button>, then
+              use the tower console. Otherwise, type your name exactly as your teacher wrote it on your Show Pass.
+            </p>
+            <label htmlFor="entry-name">Your name</label>
+            <div className="title-screen__row">
+              <input
+                id="entry-name"
+                className="entry-input"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Your first & last name"
+                maxLength={60}
+                autoComplete="name"
+                data-autofocus
+              />
+              <button className="px-btn px-btn--go" disabled={!name.trim()}>
+                Go ▶
+              </button>
+            </div>
+          </form>
+        )}
+        <div className="btn-col">
+          <button className="px-btn" onClick={onClose}>
+            Back
+          </button>
+        </div>
+      </div>
     </div>
   )
 }
@@ -541,12 +664,14 @@ function Play({
   update,
   sync,
   onQuit,
+  openShow,
 }: {
   state: GameState
   stateRef: React.RefObject<GameState>
   update: (fn: (s: GameState) => GameState) => void
   sync: SyncStatus
   onQuit: () => void
+  openShow: boolean
 }) {
   const scene = SCENES[s.scene]
   const { a, announce } = useA11y()
@@ -555,7 +680,7 @@ function Play({
   const [item, setItem] = useState<ItemId | null>(null)
   const [hover, setHover] = useState<string | null>(null)
   const [dialog, setDialog] = useState<Dialog | null>(null)
-  const [overlay, setOverlay] = useState<Overlay>(null)
+  const [overlay, setOverlay] = useState<Overlay>(openShow ? 'show' : null)
   const [showHotspots, setShowHotspots] = useState(false)
   const [menu, setMenu] = useState(false)
   const [pos, setPos] = useState<{ x: number; y: number }>({ x: scene.start[0], y: scene.start[1] })
@@ -945,6 +1070,11 @@ function Play({
             <FeedEye />
           </div>
         )}
+        {s.scene === 'tower' && s.lessons.essential && (
+          <div className="on-air-sign" aria-hidden="true">
+            ON AIR
+          </div>
+        )}
         {s.scene === 'tower' && tubesIn && (
           <div className="tube-sockets">
             {TUBES.map((t, i) => (
@@ -1149,6 +1279,7 @@ function Play({
           hasNotes={s.inventory.includes('notes')}
           onClose={() => setMenu(false)}
           onNotes={() => (setMenu(false), setOverlay('notes'))}
+          onShow={s.lessons.essential || s.show?.pass ? () => (setMenu(false), setOverlay('show')) : undefined}
           onA11y={() => (setMenu(false), setA11yOpen(true))}
           onQuit={onQuit}
         />
@@ -1161,8 +1292,9 @@ function Play({
       {overlay === 'notes' && <NotesPanel s={s} onClose={() => setOverlay(null)} />}
       {overlay === 'journal' && <JournalPanel s={s} onClose={() => setOverlay(null)} />}
       {overlay === 'ending' && (
-        <EndingPanel s={s} onNotes={() => setOverlay('notes')} onClose={() => setOverlay(null)} />
+        <EndingPanel s={s} onNotes={() => setOverlay('notes')} onShow={() => setOverlay('show')} onClose={() => setOverlay(null)} />
       )}
+      {overlay === 'show' && <GameShow s={s} update={update} onClose={() => setOverlay(null)} />}
       {overlay && typeof overlay === 'object' && (
         <LessonPanel
           key={overlay.lesson}
@@ -1191,6 +1323,7 @@ function MenuPanel({
   hasNotes,
   onClose,
   onNotes,
+  onShow,
   onA11y,
   onQuit,
 }: {
@@ -1199,6 +1332,7 @@ function MenuPanel({
   hasNotes: boolean
   onClose: () => void
   onNotes: () => void
+  onShow?: () => void
   onA11y: () => void
   onQuit: () => void
 }) {
@@ -1223,6 +1357,11 @@ function MenuPanel({
           {hasNotes && (
             <button className="px-btn" onClick={onNotes}>
               Field Notes
+            </button>
+          )}
+          {onShow && (
+            <button className="px-btn" onClick={onShow}>
+              📺 Static Falls LIVE!
             </button>
           )}
           <button className="px-btn" onClick={() => downloadSaveFile(s)}>
