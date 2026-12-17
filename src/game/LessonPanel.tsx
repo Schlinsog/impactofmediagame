@@ -16,7 +16,9 @@ type Props = {
 export function LessonPanel({ lessonId, answers, onAnswer, onJournal, onClose, onComplete }: Props) {
   const lesson = LESSONS[lessonId]
   const [idx, setIdx] = useState(0)
-  const autoOk = (s: Step) => s.kind === 'info' || s.kind === 'journal'
+  /* steps that start unlocked; a video the student already watched or read stays unlocked when they come back */
+  const autoOk = (s: Step) =>
+    s.kind === 'info' || s.kind === 'journal' || (s.kind === 'video' && answers[`video:${s.video}`] === 'seen')
   const [ok, setOk] = useState(() => autoOk(lesson.steps[0]))
   const step = lesson.steps[idx]
   const last = idx === lesson.steps.length - 1
