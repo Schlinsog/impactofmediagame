@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useModal } from './a11y'
 import { ESSENTIAL_QUESTIONS, JOURNALS, JOURNAL_RULES, LESSONS, type LessonId, type Step } from './content'
 import { MAP_LOCATIONS, tubeCount } from './scenes'
+import { scorecardLines } from './show'
 import type { GameState, SceneId } from './state'
 
 function PanelShell({
@@ -119,6 +120,11 @@ export function buildNotesText(s: GameState) {
   out.push(`Exported: ${new Date().toLocaleString()}`)
   out.push(`Signal Tubes restored: ${s.flags['tubes-in'] ? 5 : tubeCount(s)} / 5`)
   out.push('')
+  if (s.show?.official) {
+    out.push('== Static Falls LIVE! (official run) ==')
+    out.push(...scorecardLines(s.name, s.show.official).slice(2))
+    out.push('')
+  }
   for (const id of ORDER) {
     const lesson = LESSONS[id]
     const lines: string[] = []
@@ -182,6 +188,7 @@ export function NotesPanel({ s, onClose }: { s: GameState; onClose: () => void }
   const answered = ORDER.flatMap((id) => LESSONS[id].steps.map((st) => ({ id, st }))).filter(
     ({ st }) => stepLabel(st) && (st.kind === 'text' ? s.answers[st.id]?.trim() : true),
   )
+  const empty = answered.length === 0 && !s.show?.official
 
   return (
     <PanelShell
@@ -206,7 +213,7 @@ export function NotesPanel({ s, onClose }: { s: GameState; onClose: () => void }
         </>
       }
     >
-      {answered.length === 0 ? (
+      {empty ? (
         <p className="empty">No answers yet. Every written answer you give in the game shows up here.</p>
       ) : (
         <pre className="notes-text" tabIndex={0} aria-label="Your field notes">
@@ -260,10 +267,12 @@ export function JournalPanel({ s, onClose }: { s: GameState; onClose: () => void
 export function EndingPanel({
   s,
   onNotes,
+  onShow,
   onClose,
 }: {
   s: GameState
   onNotes: () => void
+  onShow: () => void
   onClose: () => void
 }) {
   return (
@@ -287,10 +296,17 @@ export function EndingPanel({
         <p>
           Don’t forget: Journals #1–3 are handwritten (250+ words each), and your 4-day Media Diary starts Wednesday.
         </p>
+        <p className="ending__show">
+          📺 <strong>Coming up: STATIC FALLS LIVE!</strong> Turn in your Field Notes. Once your teacher reads them, they’ll
+          give you a Show Pass to go on air for the end-of-unit game show. Use the tower console any time.
+        </p>
       </div>
       <div className="btn-row btn-row--center">
         <button className="px-btn px-btn--go" onClick={onNotes}>
           Open my Field Notes to turn in
+        </button>
+        <button className="px-btn" onClick={onShow}>
+          📺 I have a Show Pass
         </button>
         <button className="px-btn" onClick={onClose}>
           Keep exploring
