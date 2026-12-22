@@ -83,7 +83,13 @@ export const SPEAKERS: Record<SpeakerId, { name: string; color: string }> = {
   narrator: { name: '', color: '#ffe9a8' },
 }
 
-export const tubeCount = (s: GameState) => TUBES.filter((t) => s.inventory.includes(t)).length
+/**
+ * Whether the player has earned a Signal Tube. Tubes leave the inventory when they go into the
+ * tower console, so after that the `tubes-in` flag counts as having all five.
+ */
+export const hasTube = (s: GameState, t: ItemId) => !!s.flags['tubes-in'] || s.inventory.includes(t)
+
+export const tubeCount = (s: GameState) => TUBES.filter((t) => hasTube(s, t)).length
 
 export const CASE_STUDIES: LessonId[] = ['ava', 'jordan', 'marcus', 'priya']
 const CASE_NAMES: Partial<Record<LessonId, string>> = {
@@ -151,7 +157,7 @@ export const MAP_LOCATIONS: {
     blurb: 'Where THE FEED is hiding',
     x: 86,
     y: 14,
-    locked: (s) => (s.inventory.includes('tube-green') ? null : 'Collect the first four Signal Tubes.'),
+    locked: (s) => (hasTube(s, 'tube-green') ? null : 'Collect the first four Signal Tubes.'),
   },
 ]
 
@@ -172,7 +178,7 @@ export function objective(s: GameState): string {
       .map((c) => CASE_NAMES[c] ?? c)
       .join(', ')}.`
   }
-  if (!s.inventory.includes('tube-green')) return 'Check the change machine at the arcade.'
+  if (!hasTube(s, 'tube-green')) return 'Check the change machine at the arcade.'
   if (!L.bubbles) return 'Climb the Broadcast Tower and confront THE FEED.'
   if (!s.flags['tubes-in']) return 'Use the tube console in the Broadcast Tower to insert all five Signal Tubes.'
   if (!L.essential) return 'Answer the Essential Questions at the tower console.'
@@ -682,11 +688,20 @@ export const SCENES: Record<SceneId, Scene> = {
         look: (c) =>
           c.say([
             me('The change machine. The slot says “INSERT PERSPECTIVE.”'),
-            ...(c.has('tube-green') ? [me('It already gave me the Green Tube.')] : []),
+            ...(hasTube(c.s, 'tube-green') ? [me('It already gave me the Green Tube.')] : []),
           ]),
         use: (c) => {
+          if (c.flag('tubes-in')) return c.say([me('It’s empty now. The Green Tube is already glowing in the tower console.')])
           if (c.has('tube-green')) return c.say([me('It’s empty now.')])
           const left = CASE_STUDIES.filter((l) => !c.done(l)).length
+          if (left === 0) {
+            /* every feed is unlocked but the tube never arrived (for example, the game closed at the wrong moment) */
+            c.give('tube-green')
+            return c.say([
+              nar('The change machine rattles and spits out something glowing…'),
+              nar('You got the GREEN SIGNAL TUBE! (4 of 5)'),
+            ])
+          }
           c.say([nar(`The display reads: ${left} FEED${left === 1 ? '' : 'S'} STILL LOCKED.`)])
         },
       },
